@@ -76,6 +76,61 @@ export interface ApprovalRequestListParams extends Partial<PaginationParams> {
   computerId?: number;
 }
 
+/** Options for approval request calls that can target a child organization. */
+export interface ApprovalRequestOrganizationOptions {
+  /** GUID of the organization that owns the request; sent as the ManagedOrganizationId header. */
+  organizationId?: string;
+}
+
+/**
+ * Body for `approvalRequests.permitApplication()` (PermitApplicationDto).
+ * Usually the `getPermitApplication()` response with the caller's choices
+ * applied. Only the documented fields are typed; the rest pass through.
+ */
+export interface PermitApplicationRequest extends Record<string, unknown> {
+  approvalRequest: { approvalRequestId: string; json?: string | null; comments?: string; ticketId?: string; requestorEmailAddress?: string } & Record<string, unknown>;
+  computerId?: string;
+  computerGroupId?: string;
+  organizationId?: string;
+  organizationIds?: string[];
+  osType?: number;
+  isElevationRequest?: boolean;
+  matchingApplications?: {
+    useMatchingApplication?: boolean;
+    matchingApplication?: Record<string, unknown> | null;
+    useExistingApplication?: boolean;
+    existingApplication?: Record<string, unknown> | null;
+    useNewApplication?: boolean;
+    newApplicationName?: string | null;
+  } & Record<string, unknown>;
+  policyConditions?: {
+    useExistingPolicy?: boolean;
+    manualOptions?: Array<Record<string, unknown>>;
+    /** 0 none, 1 Installation Mode 1 h, 2 Learning Mode 1 h, 3 Monitor Mode 1 h. */
+    ruleId?: number;
+  } & Record<string, unknown>;
+  policyLevel?: {
+    toEntireOrganization?: boolean;
+    toComputerGroup?: boolean;
+    selectedComputerGroup?: Record<string, unknown> | null;
+    toComputer?: boolean;
+  } & Record<string, unknown>;
+  /** 0 = no Ringfencing, 1 = Ringfencing with ringfencingOptions. */
+  ringfenceActionId?: number;
+  policyExpirationDate?: string | null;
+  adminNotes?: { ticket?: string; requestorEmail?: string; comments?: string };
+}
+
+export interface RejectApprovalRequestsParams {
+  /** Request objects as `get()` or `list()` return them. */
+  approvalRequests: Array<{ approvalRequestId: string } & Record<string, unknown>>;
+  rejectReason?: string;
+  responseSubject?: string;
+  responseReason?: string;
+  /** Email the requestor the response (default false). */
+  notifyOnResponse?: boolean;
+}
+
 export interface PermitApplication {
   id: number;
   applicationPath: string;
