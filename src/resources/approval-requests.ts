@@ -1,5 +1,14 @@
 import type { HttpClient } from '../http.js';
-import type { ApprovalRequest, ApprovalRequestListParams, PermitApplication, PaginatedResponse } from '../types/index.js';
+import type {
+  ApprovalRequest,
+  ApprovalRequestListParams,
+  ApprovalRequestOrganizationOptions,
+  PermitApplication,
+  PermitApplicationRequest,
+  RejectApprovalRequestsParams,
+  PaginatedResponse,
+} from '../types/index.js';
+import { nonEmptyString } from '../validation.js';
 import { unwrapPaginatedResponse } from '../pagination.js';
 import { AuthenticationError } from '../errors.js';
 
@@ -36,6 +45,24 @@ const APPROVAL_AUTH_MESSAGE =
   'The API key was rejected for the Approval Center; ' +
   'check that the ThreatLocker API user/role has Approval Center (approval request) view permissions for this organization.';
 
+/**
+ * Resolves the optional organizationId into the ManagedOrganizationId header
+ * value. Requests in child organizations need it: without it the portal looks
+ * in the API key's own organization and answers 400 "Bad request".
+ */
+function managedOrganization(method: string, options?: ApprovalRequestOrganizationOptions): string | undefined {
+  if (options?.organizationId == null) return undefined;
+  const id = nonEmptyString(options.organizationId);
+  if (!id) throw new Error(`approvalRequests.${method} organizationId must be a non-empty string (organization GUID).`);
+  return id;
+}
+
+function requireRequestId(method: string, value: unknown): string {
+  const id = nonEmptyString(typeof value === 'number' ? String(value) : value);
+  if (!id) throw new Error(`approvalRequests.${method} needs an approvalRequestId (GUID).`);
+  return id;
+}
+
 export class ApprovalRequestsResource {
   constructor(private readonly http: HttpClient) {}
 
@@ -70,9 +97,16 @@ export class ApprovalRequestsResource {
     return unwrapPaginatedResponse<ApprovalRequest>(data, body.pageNumber, body.pageSize, pagination);
   }
 
-  async get(id: number): Promise<ApprovalRequest> {
+  /**
+   * Gets one approval request. For a request in a child organization pass
+   * `organizationId` (the organizationId on its list row); it is sent as the
+   * ManagedOrganizationId header.
+   */
+  async get(id: number | string, options?: ApprovalRequestOrganizationOptions): Promise<ApprovalRequest> {
+    const managedOrganizationId = managedOrganization('get', options);
     return this.guardAuth(() => this.http.request<ApprovalRequest>('/ApprovalRequest/ApprovalRequestGetById', {
       params: { approvalRequestId: id },
+      managedOrganizationId,
     }));
   }
 
@@ -87,9 +121,79 @@ export class ApprovalRequestsResource {
     return response?.count ?? 0;
   }
 
-  async getPermitApplication(id: number): Promise<PermitApplication> {
+  /**
+   * Gets everything the portal's Approve dialog shows for a request: IDs,
+   * file details, matching applications, policy level and the `json` field
+   * that `permitApplication()` needs back. For a request in a child
+   * organization pass `organizationId`.
+   */
+  async getPermitApplication(id: number | string, options?: ApprovalRequestOrganizationOptions): Promise<PermitApplication> {
+    const managedOrganizationId = managedOrganization('getPermitApplication', options);
     return this.guardAuth(() => this.http.request<PermitApplication>('/ApprovalRequest/ApprovalRequestGetPermitApplicationById', {
       params: { approvalRequestId: id },
+      managedOrganizationId,
+    }));
+  }
+
+  /**
+   * Approves an Application Control request (the portal's Approve button):
+   * POST ApprovalRequestPermitApplication. `body` is normally the
+   * `getPermitApplication()` response with the caller's choices applied
+   * (matchingApplications, policyConditions, policyLevel, ringfencing,
+   * adminNotes, policyExpirationDate). This writes, so it is never retried.
+   * Pass `organizationId` for a request in a child organization.
+   */
+  async permitApplication(body: PermitApplicationRequest, options?: ApprovalRequestOrganizationOptions): Promise<unknown> {
+    requireRequestId('permitApplication', body?.approvalRequest?.approvalRequestId);
+    const managedOrganizationId = managedOrganization('permitApplication', options);
+    return this.guardAuth(() => this.http.request<unknown>('/ApprovalRequest/ApprovalRequestPermitApplication', {
+      method: 'POST',
+      body,
+      managedOrganizationId,
+    }));
+  }
+
+  /**
+   * Rejects one or more approval requests: POST ApprovalRequestUpdateForReject.
+   * Each entry in `approvalRequests` is the request object as `get()` or
+   * `list()` returns it. This writes, so it is never retried.
+   */
+  async reject(params: RejectApprovalRequestsParams, options?: ApprovalRequestOrganizationOptions): Promise<unknown> {
+    const requests = params?.approvalRequests;
+    if (!Array.isArray(requests) || requests.length === 0) {
+      throw new Error('approvalRequests.reject needs at least one approval request.');
+    }
+    for (const request of requests) requireRequestId('reject', request?.approvalRequestId);
+    const managedOrganizationId = managedOrganization('reject', options);
+    const body = {
+      approvalRequestDtos: requests,
+      rejectReason: params.rejectReason ?? '',
+      responseSubject: params.responseSubject ?? '',
+      responseReason: params.responseReason ?? '',
+      notifyOnResponse: params.notifyOnResponse ?? false,
+      notifyOnIgnore: false,
+      isVDI: false,
+      usingCustomApprovals: false,
+    };
+    return this.guardAuth(() => this.http.request<unknown>('/ApprovalRequest/ApprovalRequestUpdateForReject', {
+      method: 'POST',
+      body,
+      managedOrganizationId,
+    }));
+  }
+
+  /**
+   * Assigns an approval request to the API user (the portal's Take Ownership):
+   * POST ApprovalRequestUpdateForTakeOwnership with the request object as
+   * `get()` returns it. This writes, so it is never retried.
+   */
+  async takeOwnership(approvalRequest: { approvalRequestId: string } & Record<string, unknown>, options?: ApprovalRequestOrganizationOptions): Promise<unknown> {
+    requireRequestId('takeOwnership', approvalRequest?.approvalRequestId);
+    const managedOrganizationId = managedOrganization('takeOwnership', options);
+    return this.guardAuth(() => this.http.request<unknown>('/ApprovalRequest/ApprovalRequestUpdateForTakeOwnership', {
+      method: 'POST',
+      body: approvalRequest,
+      managedOrganizationId,
     }));
   }
 }
