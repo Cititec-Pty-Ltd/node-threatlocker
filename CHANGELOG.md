@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Added read-only lookups from the public portalapi swagger, each taking `organizationId` (sent as ManagedOrganizationId): `policies.get()`; `applications.get()`, `getResearchDetails()`, `search()` (by name) and `getMatching()` (by hash, SHA256, path or certificate); `ringfence.get()`, `hasLegacyPolicy()` and `getAgentVersion()`; `systemAudit.search()` (the portal's own audit, default last 7 days); `tags.list()` and `get()`; `computers.getAgentVersions()` and `listOnline()`; `computerGroups.getForPermitApplication()`. Responses are returned as the portal sends them (the swagger does not document them).
+
 - Added: `approvalRequests.permitApplication()` (approve an Application Control request, POST ApprovalRequestPermitApplication), `approvalRequests.reject()` (ApprovalRequestUpdateForReject) and `approvalRequests.takeOwnership()` (ApprovalRequestUpdateForTakeOwnership). All three write, so they are never retried, and take `organizationId` for requests in child organizations.
 - Fixed: `approvalRequests.get()` and `getPermitApplication()` accept `organizationId` and send it as the `ManagedOrganizationId` header. Requests in child organizations returned HTTP 400 "Bad request" without it. Both also accept the GUID string ids the portal actually uses.
 
