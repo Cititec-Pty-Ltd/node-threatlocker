@@ -2,6 +2,7 @@ import type { HttpClient } from '../http.js';
 import type { Computer, ComputerListParams, ComputerCheckin, ComputerCheckinParams, PaginatedResponse } from '../types/index.js';
 import { buildSearchBody } from '../types/index.js';
 import { unwrapPaginatedResponse } from '../pagination.js';
+import { getAgentVersions, listOnline, type LookupRecord, type OrganizationScope } from './lookups.js';
 
 export class ComputersResource {
   constructor(private readonly http: HttpClient) {}
@@ -42,5 +43,15 @@ export class ComputersResource {
       body,
     });
     return unwrapPaginatedResponse<ComputerCheckin>(data, pageNumber, pageSize, pagination);
+  }
+
+  /** GET ComputerGetThreatlockerVersions: ThreatLocker agent versions across computers. */
+  async getAgentVersions(params: { includeChildOrganizations?: boolean } & OrganizationScope = {}): Promise<LookupRecord[]> {
+    return getAgentVersions(this.http, params);
+  }
+
+  /** GET OnlineDevicesGetByParameters: computers checked in right now. */
+  async listOnline(params: { pageNumber?: number; pageSize?: number } & OrganizationScope = {}): Promise<PaginatedResponse<LookupRecord>> {
+    return listOnline(this.http, params);
   }
 }

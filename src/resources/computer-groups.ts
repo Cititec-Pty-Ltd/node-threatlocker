@@ -1,5 +1,6 @@
 import type { HttpClient } from '../http.js';
 import type { ComputerGroup, ComputerGroupListParams, ComputerGroupDropdownParams } from '../types/index.js';
+import { getGroupsForPermitApplication, type LookupRecord, type OrganizationScope, type OsType } from './lookups.js';
 
 // portalapi list endpoints return a BARE JSON ARRAY (see pagination.ts /
 // real-api-contracts.test.ts, live-verified 2026-08-10) — not an object
@@ -27,5 +28,10 @@ export class ComputerGroupsResource {
       params: params as Record<string, unknown>,
     });
     return unwrapGroups(response);
+  }
+
+  /** GET ComputerGroupGetForPermitApplication: the groups an approval can target. */
+  async getForPermitApplication(params: { osType?: OsType } & OrganizationScope = {}): Promise<LookupRecord[]> {
+    return getGroupsForPermitApplication(this.http, params);
   }
 }
