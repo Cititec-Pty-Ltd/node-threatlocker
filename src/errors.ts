@@ -40,3 +40,16 @@ export class ServerError extends ServiceError {
     super(message, status, response);
   }
 }
+
+/**
+ * The request was aborted by this client because ThreatLocker did not answer
+ * within `timeoutMs`. No HTTP response was received: `statusCode` is 408 as
+ * the nearest HTTP meaning, and `response` is undefined. A request that
+ * writes is not sent again after a timeout, and it may have taken effect.
+ */
+export class TimeoutError extends ServiceError {
+  constructor(message: string, public timeoutMs: number) {
+    super(message, 408, undefined);
+    this.name = 'TimeoutError';
+  }
+}

@@ -8,10 +8,27 @@ import {
   RateLimitError,
   ServerError,
   ValidationError,
+  TimeoutError,
 } from './errors.js';
 
 /** Wait reported in a RateLimitError when the 429 has no Retry-After. */
 const DEFAULT_RETRY_AFTER_SECONDS = 60;
+
+/** How long one attempt may take (connect, headers and body) before it is aborted. */
+export const DEFAULT_TIMEOUT_MS = 30_000;
+
+/** A replay-safe request that timed out is sent again at most this many times. */
+const MAX_TIMEOUT_RETRIES = 1;
+
+/** A positive, finite number of milliseconds; anything else means "use the default". */
+function validTimeoutMs(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/** AbortSignal.timeout() aborts with a DOMException named TimeoutError. */
+function isTimeoutAbort(err: unknown): boolean {
+  return !!err && typeof err === 'object' && (err as { name?: unknown }).name === 'TimeoutError';
+}
 
 export interface HttpClientConfig {
   baseUrl: string;
@@ -19,6 +36,8 @@ export interface HttpClientConfig {
   organizationId?: string;
   maxRetries: number;
   rateLimiter: RateLimiter;
+  /** Per-attempt timeout in milliseconds (default 30 000). */
+  timeoutMs?: number;
 }
 
 export interface RequestOptions {
@@ -47,6 +66,8 @@ export interface RequestOptions {
    * once. Read-only searches sent as POST set this to true.
    */
   idempotent?: boolean;
+  /** Per-attempt timeout in milliseconds for this one request, overriding the client's. */
+  timeoutMs?: number;
 }
 
 /** Shape of the `pagination` response header portalapi sets on list endpoints. */
@@ -63,6 +84,7 @@ export class HttpClient {
   private readonly organizationId?: string;
   private readonly maxRetries: number;
   private readonly rateLimiter: RateLimiter;
+  private readonly timeoutMs: number;
 
   constructor(config: HttpClientConfig) {
     this.baseUrl = config.baseUrl;
@@ -70,6 +92,7 @@ export class HttpClient {
     this.organizationId = config.organizationId;
     this.maxRetries = config.maxRetries;
     this.rateLimiter = config.rateLimiter;
+    this.timeoutMs = validTimeoutMs(config.timeoutMs) ?? DEFAULT_TIMEOUT_MS;
   }
 
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -85,6 +108,7 @@ export class HttpClient {
   async requestWithMeta<T>(path: string, options: RequestOptions = {}): Promise<{ data: T; pagination?: PaginationMeta }> {
     const { method = 'GET', params, body } = options;
     const replaySafe = options.idempotent ?? ['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
+    const timeoutMs = validTimeoutMs(options.timeoutMs) ?? this.timeoutMs;
 
     let url = `${this.baseUrl}${path}`;
     if (params) {
@@ -107,6 +131,7 @@ export class HttpClient {
     let lastError: Error | null = null;
     let rateLimitDelayMs: number | undefined;
     let rateLimitRetries = 0;
+    let timeoutRetries = 0;
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
       if (attempt > 0) {
         // A 429 sets its own (bounded) wait; everything else backs off.
@@ -136,14 +161,33 @@ export class HttpClient {
 
       if (body) headers['Content-Type'] = 'application/json';
 
+      // The timeout covers the whole attempt: connecting, the response headers
+      // and reading the body, so a stalled body cannot hang the caller either.
       let response: Response;
+      let rawText: string;
       try {
         response = await fetch(url, {
           method,
           headers,
           body: body ? JSON.stringify(body) : undefined,
+          signal: AbortSignal.timeout(timeoutMs),
         });
+        rawText = await response.text();
       } catch (err) {
+        if (isTimeoutAbort(err)) {
+          // The request may have reached ThreatLocker, so a request that is
+          // not replay-safe is never sent again. A replay-safe one is retried
+          // once, so a hung API cannot hold the caller for maxRetries timeouts.
+          const seconds = Math.round(timeoutMs / 100) / 10;
+          lastError = new TimeoutError(
+            `ThreatLocker did not answer within ${seconds} s (request timed out) for ${path}.` +
+              (replaySafe ? '' : ' The request was not sent again; it may or may not have taken effect, so check before repeating it.'),
+            timeoutMs,
+          );
+          if (!replaySafe || timeoutRetries >= MAX_TIMEOUT_RETRIES) throw lastError;
+          timeoutRetries++;
+          continue;
+        }
         lastError = err as Error;
         if (!replaySafe) throw lastError;
         continue;
@@ -157,9 +201,9 @@ export class HttpClient {
         }
         if (response.status === 204) return { data: {} as T, pagination };
         // Some endpoints send JSON as text/plain (or without a content-type)
-        // and some send a bare string; read as text, parse if possible, and
+        // and some send a bare string; parse the text if possible, and
         // otherwise return the trimmed raw string.
-        const text = (await response.text()).trim();
+        const text = rawText.trim();
         if (!text) return { data: {} as T, pagination };
         try {
           return { data: JSON.parse(text) as T, pagination };
@@ -168,9 +212,7 @@ export class HttpClient {
         }
       }
 
-      // Read body safely (text first, then parse)
       let responseBody: unknown;
-      const rawText = await response.text();
       try { responseBody = JSON.parse(rawText); }
       catch { responseBody = rawText; }
 

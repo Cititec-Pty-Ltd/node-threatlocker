@@ -28,6 +28,7 @@ export class ThreatLockerClient {
       organizationId: config.organizationId,
       maxRetries: config.maxRetries ?? 3,
       rateLimiter,
+      timeoutMs: config.timeoutMs,
     });
 
     this.computers = new ComputersResource(http);

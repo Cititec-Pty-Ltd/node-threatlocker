@@ -109,6 +109,7 @@ const client = new ThreatLockerClient({
   baseUrl: 'https://betaportalapi.g.threatlocker.com/portalapi', // Optional, defaults to production
   maxRetries: 3, // Optional, default 3
   rateLimitPerSecond: 10, // Optional, default 10 req/sec
+  timeoutMs: 30_000, // Optional, default 30 s per attempt
 });
 ```
 
@@ -182,6 +183,7 @@ Built-in token bucket rate limiter with configurable limits:
 
 - Network errors and HTTP 502/503/504 (transient gateway errors) are retried with exponential backoff, up to `maxRetries`.
 - Only requests that are safe to send again are retried (on a 429, 5xx or network error): GET/HEAD/OPTIONS, and read-only searches sent as POST, which pass `idempotent: true` (`RequestOptions`). Any other request fails at once, because ThreatLocker does not document that a rate-limited or failed write had no effect. A 503 with `Retry-After` keeps the wait in the error (`Server error: 503 for <path>. Try again in N s.`).
+- Every attempt has a timeout (`timeoutMs` in the client config, default 30 s) covering the connection, the response headers and the body. When it passes, the attempt is aborted and a `TimeoutError` is thrown (`ThreatLocker did not answer within 30 s (request timed out) for <path>.`; `timeoutMs` holds the limit, `statusCode` is 408 and no response was received). A timed-out request that is safe to send again is retried once (never more than `maxRetries`); any other request is never sent again, and its error says it may or may not have taken effect.
 - HTTP 500 is **not** retried by default: ThreatLocker returns it deterministically for bad ids or organization scope, so retrying only adds latency. Internal callers can opt in per request with `retryServerErrors: true` (`RequestOptions`).
 - `AuthenticationError` and `ServerError` messages include the request path, e.g. `Server error: 500 for /ActionLog/ActionLogGetByIdV2`.
 - `approvalRequests.*` 401s are rethrown with a hint to check the API user's Approval Center permissions.

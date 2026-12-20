@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Fixed: every request attempt now has a timeout (default 30 s, `timeoutMs` in the client config), covering the connection, headers and body. A request that ThreatLocker never answers used to wait indefinitely; it now fails with the new `TimeoutError` (`timeoutMs`, `statusCode` 408). A timed-out replay-safe request is retried once; a request that may write is never sent again because of a timeout.
+
 - Added read-only lookups from the public portalapi swagger, each taking `organizationId` (sent as ManagedOrganizationId): `policies.get()`; `applications.get()`, `getResearchDetails()`, `search()` (by name) and `getMatching()` (by hash, SHA256, path or certificate); `ringfence.get()`, `hasLegacyPolicy()` and `getAgentVersion()`; `systemAudit.search()` (the portal's own audit, default last 7 days); `tags.list()` and `get()`; `computers.getAgentVersions()` and `listOnline()`; `computerGroups.getForPermitApplication()`. Responses are returned as the portal sends them (the swagger does not document them).
 
 - Added: `approvalRequests.permitApplication()` (approve an Application Control request, POST ApprovalRequestPermitApplication), `approvalRequests.reject()` (ApprovalRequestUpdateForReject) and `approvalRequests.takeOwnership()` (ApprovalRequestUpdateForTakeOwnership). All three write, so they are never retried, and take `organizationId` for requests in child organizations.
