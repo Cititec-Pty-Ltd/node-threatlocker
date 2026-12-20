@@ -4,6 +4,11 @@ export interface ThreatLockerClientConfig {
   baseUrl?: string;
   maxRetries?: number;
   rateLimitPerSecond?: number;
+  /**
+   * How long one attempt may take, in milliseconds, before it is aborted with
+   * a TimeoutError (default 30 000). Must be a positive number.
+   */
+  timeoutMs?: number;
 }
 
 export interface PaginationParams {
