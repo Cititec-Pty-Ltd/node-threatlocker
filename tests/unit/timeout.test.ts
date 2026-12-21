@@ -91,9 +91,9 @@ describe('request timeout', () => {
     expect((error as TimeoutError).timeoutMs).toBe(50);
   });
 
-  it('falls back to the default for a timeout that is not a positive number', async () => {
+  it('falls back to the default for a timeout that is not a whole number Node timers handle', async () => {
     slowThing('get', 0);
-    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 1500.5, 2_147_483_648, 4_294_967_296]) {
       await expect(makeHttp(bad).request('/Thing')).resolves.toEqual({ ok: true });
     }
   });

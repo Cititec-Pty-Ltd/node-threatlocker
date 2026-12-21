@@ -20,9 +20,16 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 /** A replay-safe request that timed out is sent again at most this many times. */
 const MAX_TIMEOUT_RETRIES = 1;
 
-/** A positive, finite number of milliseconds; anything else means "use the default". */
+/**
+ * Longest timeout Node's timers handle (2^31 - 1 ms, about 24.8 days). AbortSignal.timeout()
+ * throws a RangeError for a fraction or a value above 2^32 - 1, and a value above this overflows
+ * to about 1 ms.
+ */
+export const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/** A whole number of milliseconds from 1 to MAX_TIMEOUT_MS; anything else means "use the default". */
 function validTimeoutMs(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_TIMEOUT_MS ? value : undefined;
 }
 
 /** AbortSignal.timeout() aborts with a DOMException named TimeoutError. */
